@@ -47,8 +47,10 @@ class TestDeploymentAndMobileRuntime(unittest.TestCase):
         self.assertTrue(installer_sh.exists(), "installer/install.sh must exist")
 
         # 1. Clean install into test_install_dir
+        env = os.environ.copy()
+        env["SKIP_TESTS"] = "1"
         cmd = [str(installer_sh), str(self.test_install_dir)]
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, f"Clean installation failed: {p.stderr}\n{p.stdout}")
 
         # Verify core layout created
@@ -63,7 +65,7 @@ class TestDeploymentAndMobileRuntime(unittest.TestCase):
         cfg_file.write_text(json.dumps(custom_cfg), encoding="utf-8")
 
         # 3. Repeated install — must preserve settings.json
-        p2 = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        p2 = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(p2.returncode, 0, "Repeated install must succeed idempotently")
 
         preserved_cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
@@ -71,7 +73,9 @@ class TestDeploymentAndMobileRuntime(unittest.TestCase):
 
     def test_backup_and_restore_scripts(self):
         installer_sh = BASE_DIR / "installer" / "install.sh"
-        subprocess.run([str(installer_sh), str(self.test_install_dir)], check=True, capture_output=True)
+        env = os.environ.copy()
+        env["SKIP_TESTS"] = "1"
+        subprocess.run([str(installer_sh), str(self.test_install_dir)], env=env, check=True, capture_output=True)
 
         # Create dummy user file in workspace
         dummy = self.test_install_dir / "workspace" / "user_project.txt"
@@ -82,10 +86,10 @@ class TestDeploymentAndMobileRuntime(unittest.TestCase):
         p_bak = subprocess.run([str(backup_sh), str(self.test_install_dir)], capture_output=True, text=True, timeout=15)
         self.assertEqual(p_bak.returncode, 0, f"Backup failed: {p_bak.stderr}")
 
-        # Locate generated archive
-        backups = list((self.test_install_dir / "backups").glob("*.tar.gz"))
+        # Locate generated archive (filter for xgpt_backup_*)
+        backups = sorted((self.test_install_dir / "backups").glob("xgpt_backup_*.tar.gz"))
         self.assertGreaterEqual(len(backups), 1, "Backup archive must be created")
-        archive = backups[0]
+        archive = backups[-1]
 
         # Corrupt / delete user file
         dummy.unlink()
@@ -93,7 +97,7 @@ class TestDeploymentAndMobileRuntime(unittest.TestCase):
 
         # Run restore passing explicit target dir
         restore_sh = self.test_install_dir / "installer" / "restore.sh"
-        p_res = subprocess.run([str(restore_sh), str(archive), str(self.test_install_dir)], capture_output=True, text=True, timeout=15)
+        p_res = subprocess.run([str(restore_sh), str(archive), str(self.test_install_dir)], env=env, capture_output=True, text=True, timeout=15)
         self.assertEqual(p_res.returncode, 0, f"Restore failed: {p_res.stderr}")
         self.assertTrue(dummy.exists(), "Restored file must exist")
         self.assertEqual(dummy.read_text(encoding="utf-8"), "important user project data")

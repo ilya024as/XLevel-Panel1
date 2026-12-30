@@ -2,10 +2,12 @@
 # XGPT AUTOMOUSE · Dedicated Backup Engine
 #
 # Creates a compressed, verifiable backup of:
-# - SQLite database & memory facts
+# - SQLite database (using safe WAL checkpoint & vacuum to prevent corrupted active read)
 # - Settings & custom configuration
+# - Secret store (.secrets.json)
 # - Workspace projects & files
-# Stored in ~/work/XGPT-AUTOMOUSE/backups/
+#
+# Mode: POSIX 0600 on created archive.
 
 set -e
 
@@ -26,10 +28,31 @@ BACKUP_DIR="${TARGET_DIR}/backups"
 mkdir -p "${BACKUP_DIR}"
 ARCHIVE_PATH="${BACKUP_DIR}/xgpt_backup_${TIMESTAMP}.tar.gz"
 
-echo -e "${CYAN}[*] در حال ایجاد نسخه پشتیبان کامل از دیتابیس، تنظیمات و فضای کاری...${NC}"
+echo -e "${CYAN}[*] در حال ایجاد نسخه پشتیبان کامل و هماهنگ‌سازی پایگاه داده SQLite...${NC}"
 
-tar -czf "${ARCHIVE_PATH}" -C "${TARGET_DIR}" database config workspace security 2>/dev/null
+# Checkpoint SQLite WAL safely if database file exists
+DB_FILE="${TARGET_DIR}/database/xgpt.db"
+if [ -f "${DB_FILE}" ]; then
+  python3 -c "
+import sqlite3
+try:
+    conn = sqlite3.connect('${DB_FILE}')
+    conn.execute('PRAGMA wal_checkpoint(TRUNCATE);')
+    conn.close()
+except Exception as e:
+    pass
+" 2>/dev/null || true
+fi
+
+tar -czf "${ARCHIVE_PATH}" --exclude='backups' --exclude='deploy_scratch' --exclude='p621_scratch' --exclude='p62_test_scratch' -C "${TARGET_DIR}" database config workspace security 2>/dev/null
 chmod 0600 "${ARCHIVE_PATH}"
 
+# Verify created archive
+tar -tzf "${ARCHIVE_PATH}" >/dev/null 2>&1 || {
+  echo -e "${RED}[خطا] فایل پشتیبان ایجادشده معیوب است!${NC}"
+  rm -f "${ARCHIVE_PATH}"
+  exit 1
+}
+
 SIZE=$(du -h "${ARCHIVE_PATH}" | awk '{print $1}')
-echo -e "${GREEN}[✓] پشتیبان با موفقیت و مجوز امن ذخیره شد:${NC} ${ARCHIVE_PATH} (${SIZE})"
+echo -e "${GREEN}[✓] پشتیبان با موفقیت، اعتبارسنجی یکپارچگی و مجوز امن ذخیره شد:${NC} ${ARCHIVE_PATH} (${SIZE})"

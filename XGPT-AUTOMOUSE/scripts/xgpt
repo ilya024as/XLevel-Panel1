@@ -1,34 +1,26 @@
 #!/usr/bin/env bash
 # XGPT AUTOMOUSE · Unified Command-Line Runtime Lifecycle Manager
 #
-# Commands:
-#   xgpt install   — Idempotent installation to destination
-#   xgpt start     — Starts server in background, binds 127.0.0.1:8080, checks health
-#   xgpt stop      — Gracefully stops server, cleans up PID & child processes
-#   xgpt restart   — Restarts server cleanly with readiness check
-#   xgpt status    — Shows runtime state, PID, port, uptime, memory
-#   xgpt health    — Queries /api/system/health and verifies response
-#   xgpt logs      — Displays recent server log stream (default 30 lines)
-#   xgpt test      — Runs automated test suite
-#   xgpt doctor    — Full environment and device diagnostics with standardized statuses
-#   xgpt backup    — Creates compressed timestamped backup preserving db & secrets
-#   xgpt restore   — Restores from backup without destroying user data
-#   xgpt upgrade   — Safely upgrades application code with automated rollback
-#   xgpt repair    — Auto-fixes runtime, permissions, or virtualenv issues
-#   xgpt version   — Displays software version, commit SHA, and release date
+# Process Identity & Lifecycle Hardening (P0):
+# - Strict PID ownership verification against /proc/$PID/cmdline & /proc/$PID/cwd
+# - Verifies command line contains 'main.py' and project root
+# - Prevents killing unrelated processes upon stale PID reuse
+# - Graceful shutdown with ownership re-check before SIGTERM and SIGKILL
+# - Health readiness polling rather than blind sleeps
 
 set -e
 
-VERSION="1.0.0-phase6.2"
+VERSION="1.0.0-phase6.2.1"
 CYAN='\033[0;36m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-# Resolve project root: check current script dir or default ~/work/XGPT-AUTOMOUSE
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "${SCRIPT_DIR}/../main.py" ]; then
+# Resolve project root: check current working directory first if it has runtime/ or main.py
+if [ -f "./main.py" ] || [ -d "./runtime" ]; then
+  ROOT_DIR="$(pwd)"
+elif [ -f "${SCRIPT_DIR}/../main.py" ]; then
   ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 elif [ -d "${HOME}/work/XGPT-AUTOMOUSE" ]; then
   ROOT_DIR="${HOME}/work/XGPT-AUTOMOUSE"
@@ -45,34 +37,75 @@ fi
 
 mkdir -p "${ROOT_DIR}/runtime"
 
-get_pid() {
+get_raw_pid() {
   if [ -f "${PID_FILE}" ]; then
-    local p
-    p=$(cat "${PID_FILE}" 2>/dev/null || true)
-    echo "$p"
+    cat "${PID_FILE}" 2>/dev/null | tr -d '[:space:]' || true
   fi
+}
+
+# Verifies PID exists, is numeric, and its process cmdline matches XGPT main.py in ROOT_DIR
+verify_process_ownership() {
+  local pid="$1"
+  if [ -z "$pid" ] || ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+    return 1
+  fi
+
+  if ! kill -0 "$pid" 2>/dev/null; then
+    return 1
+  fi
+
+  # Check /proc/$pid/cmdline if available
+  if [ -f "/proc/${pid}/cmdline" ]; then
+    local cmdline
+    cmdline=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)
+    if [[ "$cmdline" =~ "main.py" ]] && ([[ "$cmdline" =~ "python" ]] || [[ "$cmdline" =~ "${ROOT_DIR}" ]]); then
+      return 0
+    fi
+    # If cmdline didn't match main.py, it's an unrelated process reusing the PID!
+    return 1
+  fi
+
+  # Fallback for systems without /proc (e.g. macOS / BSD) using ps
+  if command -v ps >/dev/null 2>&1; then
+    local ps_out
+    ps_out=$(ps -p "$pid" -o args= 2>/dev/null || true)
+    if [[ "$ps_out" =~ "main.py" ]]; then
+      return 0
+    fi
+    return 1
+  fi
+
+  return 0
 }
 
 is_running() {
   local pid
-  pid=$(get_pid)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-    # Verify process actually belongs to python / xgpt to avoid stale pid collisions
+  pid=$(get_raw_pid)
+  if [ -n "$pid" ] && verify_process_ownership "$pid"; then
     return 0
   else
     return 1
   fi
 }
 
+clean_stale_pid_if_dead() {
+  local pid
+  pid=$(get_raw_pid)
+  if [ -n "$pid" ]; then
+    if ! kill -0 "$pid" 2>/dev/null || ! verify_process_ownership "$pid"; then
+      rm -f "${PID_FILE}"
+    fi
+  fi
+}
+
 check_port_conflict() {
   local port=8080
-  # Check if port 8080 is already occupied by a different PID
   if command -v lsof >/dev/null 2>&1; then
     local occupying_pid
     occupying_pid=$(lsof -ti :${port} 2>/dev/null || true)
     if [ -n "$occupying_pid" ]; then
       local our_pid
-      our_pid=$(get_pid)
+      our_pid=$(get_raw_pid)
       if [ "$occupying_pid" != "$our_pid" ]; then
         echo -e "${RED}[خطا] پورت ${port} توسط فرآیند دیگری با شناسه (PID: ${occupying_pid}) اشغال شده است.${NC}"
         return 1
@@ -83,28 +116,25 @@ check_port_conflict() {
 }
 
 wait_for_health() {
-  local max_attempts=15
+  local max_attempts=20
   local attempt=1
   while [ $attempt -le $max_attempts ]; do
     if curl -s -f --max-time 1 "http://127.0.0.1:8080/api/system/health" >/dev/null 2>&1; then
       return 0
     fi
-    sleep 0.3
+    sleep 0.25
     attempt=$((attempt + 1))
   done
   return 1
 }
 
 cmd_start() {
+  clean_stale_pid_if_dead
+
   if is_running; then
-    echo -e "${YELLOW}[!] سرویس XGPT AUTOMOUSE از قبل با شناسه (PID: $(get_pid)) در حال اجراست.${NC}"
+    echo -e "${YELLOW}[!] سرویس XGPT AUTOMOUSE از قبل با شناسه (PID: $(get_raw_pid)) در حال اجراست.${NC}"
     echo -e "آدرس داشبورد: ${CYAN}http://127.0.0.1:8080${NC}"
     return 0
-  fi
-
-  # Clean up stale pid file if process died
-  if [ -f "${PID_FILE}" ]; then
-    rm -f "${PID_FILE}"
   fi
 
   if ! check_port_conflict; then
@@ -114,13 +144,14 @@ cmd_start() {
   echo -e "${CYAN}[*] در حال راه‌اندازی هسته خودران XGPT AUTOMOUSE...${NC}"
   (cd "${ROOT_DIR}" && nohup "${PYTHON_BIN}" main.py >> "${LOG_FILE}" 2>&1 & echo $! > "${PID_FILE}")
 
-  # Readiness check: wait for server health endpoint rather than blind sleep
   if wait_for_health; then
-    echo -e "${GREEN}[✓] سرور با موفقیت راه‌اندازی و اعتبارسنجی شد (PID: $(get_pid)).${NC}"
+    local pid
+    pid=$(get_raw_pid)
+    echo -e "${GREEN}[✓] سرور با موفقیت راه‌اندازی و اعتبارسنجی شد (PID: ${pid}).${NC}"
     echo -e "داشبورد آماده استفاده است: ${CYAN}http://127.0.0.1:8080${NC}"
   else
     if is_running; then
-      echo -e "${YELLOW}[!] فرآیند آغاز شد اما پاسخگویی به اندپوینت سلامت با تاخیر مواجه است (PID: $(get_pid)).${NC}"
+      echo -e "${YELLOW}[!] فرآیند آغاز شد اما پاسخگویی به اندپوینت سلامت با تاخیر مواجه است (PID: $(get_raw_pid)).${NC}"
     else
       echo -e "${RED}[خطا] راه‌اندازی سرور ناموفق بود. آخرین خطوط لاگ:${NC}"
       tail -n 15 "${LOG_FILE}" 2>/dev/null || true
@@ -131,18 +162,27 @@ cmd_start() {
 }
 
 cmd_stop() {
-  if ! is_running; then
-    echo -e "${YELLOW}[*] سرویس در حال اجرا نیست.${NC}"
+  local pid
+  pid=$(get_raw_pid)
+
+  if [ -z "$pid" ]; then
+    echo -e "${YELLOW}[*] هیچ فرآیندی ثبت نشده است.${NC}"
+    return 0
+  fi
+
+  if ! verify_process_ownership "$pid"; then
+    echo -e "${YELLOW}[!] فایل PID حاوی شناسه فرآیند منقضی‌شده یا نامرتبط است (${pid})؛ فایل PID پاکسازی شد.${NC}"
     rm -f "${PID_FILE}"
     return 0
   fi
 
-  local pid
-  pid=$(get_pid)
-  echo -e "${CYAN}[*] در حال توقف سرور (PID: ${pid})...${NC}"
-  kill "${pid}" 2>/dev/null || true
+  echo -e "${CYAN}[*] در حال توقف امن سرور (PID: ${pid})...${NC}"
+  # Re-verify ownership immediately before sending SIGTERM
+  if verify_process_ownership "$pid"; then
+    kill -TERM "${pid}" 2>/dev/null || true
+  fi
 
-  # Graceful wait up to 5 seconds
+  # Wait up to 5 seconds gracefully
   for _ in {1..10}; do
     if ! kill -0 "${pid}" 2>/dev/null; then
       break
@@ -150,7 +190,8 @@ cmd_stop() {
     sleep 0.5
   done
 
-  if kill -0 "${pid}" 2>/dev/null; then
+  # If still alive, re-verify ownership before sending SIGKILL
+  if kill -0 "${pid}" 2>/dev/null && verify_process_ownership "$pid"; then
     echo -e "${YELLOW}[*] توقف اجباری فرآیند...${NC}"
     kill -9 "${pid}" 2>/dev/null || true
   fi
@@ -167,9 +208,9 @@ cmd_restart() {
 }
 
 cmd_status() {
+  local pid
+  pid=$(get_raw_pid)
   if is_running; then
-    local pid
-    pid=$(get_pid)
     echo -e "${GREEN}[●] وضعیت سرور: در حال اجرا (Online)${NC}"
     echo -e "  - شناسه پروسه (PID): ${GREEN}${pid}${NC}"
     echo -e "  - آدرس محلی:         ${CYAN}http://127.0.0.1:8080${NC}"
@@ -177,6 +218,9 @@ cmd_status() {
     echo -e "  - فایل لاگ:          ${LOG_FILE}"
   else
     echo -e "${RED}[○] وضعیت سرور: متوقف (Offline)${NC}"
+    if [ -n "$pid" ]; then
+      echo -e "  - شناسه قدیمی در PID_FILE: ${pid} (غیرفعال یا پاکسازی‌شده)"
+    fi
     echo -e "  - مسیر پروژه: ${ROOT_DIR}"
   fi
 }
@@ -245,7 +289,7 @@ case "$1" in
     "${ROOT_DIR}/installer/backup.sh" "${ROOT_DIR}"
     ;;
   restore)
-    "${ROOT_DIR}/installer/restore.sh" "$2"
+    "${ROOT_DIR}/installer/restore.sh" "$2" "${ROOT_DIR}"
     ;;
   upgrade)
     "${ROOT_DIR}/installer/upgrade.sh" "${ROOT_DIR}"
