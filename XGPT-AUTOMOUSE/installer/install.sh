@@ -40,7 +40,7 @@ if [ "$CURRENT_ROOT" != "$DEST" ]; then
   # Copy application files without clobbering user database or settings if they exist
   mkdir -p "${DEST}/apps" "${DEST}/core" "${DEST}/config" "${DEST}/engines" "${DEST}/orchestration" "${DEST}/runtime" "${DEST}/scripts" "${DEST}/tests" "${DEST}/docs" "${DEST}/installer" "${DEST}/workspace" "${DEST}/backups" "${DEST}/database"
   
-  for dir in apps core orchestration runtime scripts tests docs installer; do
+  for dir in apps core orchestration runtime scripts security tests docs installer; do
     mkdir -p "${DEST}/${dir}"
     cp -r "${CURRENT_ROOT}/${dir}/"* "${DEST}/${dir}/" 2>/dev/null || true
   done

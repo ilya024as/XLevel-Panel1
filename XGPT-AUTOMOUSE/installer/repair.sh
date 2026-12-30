@@ -39,7 +39,12 @@ fi
 
 # 2. Check and fix missing essential directories
 echo -e "[+] بررسی دایرکتوری‌های اساسی..."
-mkdir -p "${TARGET_DIR}/workspace" "${TARGET_DIR}/backups" "${TARGET_DIR}/database" "${TARGET_DIR}/runtime"
+mkdir -p "${TARGET_DIR}/workspace" "${TARGET_DIR}/backups" "${TARGET_DIR}/database" "${TARGET_DIR}/runtime" "${TARGET_DIR}/security" "${TARGET_DIR}/config"
+
+# Fix permissions on .secrets.json if it exists
+if [ -f "${TARGET_DIR}/config/.secrets.json" ]; then
+  chmod 0600 "${TARGET_DIR}/config/.secrets.json" || true
+fi
 
 # 3. Check virtualenv integrity
 echo -e "[+] بررسی سلامت محیط مجازی (.venv)..."

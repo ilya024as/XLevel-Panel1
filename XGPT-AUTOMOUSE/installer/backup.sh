@@ -28,7 +28,8 @@ ARCHIVE_PATH="${BACKUP_DIR}/xgpt_backup_${TIMESTAMP}.tar.gz"
 
 echo -e "${CYAN}[*] در حال ایجاد نسخه پشتیبان کامل از دیتابیس، تنظیمات و فضای کاری...${NC}"
 
-tar -czf "${ARCHIVE_PATH}" -C "${TARGET_DIR}" database config workspace 2>/dev/null
+tar -czf "${ARCHIVE_PATH}" -C "${TARGET_DIR}" database config workspace security 2>/dev/null
+chmod 0600 "${ARCHIVE_PATH}"
 
 SIZE=$(du -h "${ARCHIVE_PATH}" | awk '{print $1}')
-echo -e "${GREEN}[✓] پشتیبان با موفقیت ذخیره شد:${NC} ${ARCHIVE_PATH} (${SIZE})"
+echo -e "${GREEN}[✓] پشتیبان با موفقیت و مجوز امن ذخیره شد:${NC} ${ARCHIVE_PATH} (${SIZE})"
