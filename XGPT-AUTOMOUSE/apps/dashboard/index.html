@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>XGPT AUTOMOUSE · محیط مهندسی هوشمند</title>
+  <link rel="stylesheet" href="css/cyber-glass.css">
+</head>
+<body>
+  <div class="cyber-container">
+    <!-- Top Glass Header -->
+    <header class="glass-header">
+      <div class="brand-badge">
+        <span class="pulse-dot"></span>
+        <span class="brand-name">XGPT AUTOMOUSE</span>
+        <span class="system-tag">Autonomous Core</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-probe" class="glass-btn" title="اجرای پروب‌های زنده">
+          <span class="btn-icon">⚡</span>
+          <span class="btn-label">تست قابلیت‌ها</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Navigation Bar (Mobile-first tabs) -->
+    <nav class="glass-nav">
+      <button class="nav-tab active" data-tab="chat">💬 گفتگو</button>
+      <button class="nav-tab" data-tab="capabilities">🛡️ قابلیت‌ها</button>
+      <button class="nav-tab" data-tab="terminal">💻 ترمینال</button>
+      <button class="nav-tab" data-tab="upgrades">🚀 ارتقاها</button>
+    </nav>
+
+    <!-- Content Workspace -->
+    <main class="workspace-view">
+      <!-- Chat Panel -->
+      <section id="panel-chat" class="tab-panel active">
+        <div id="greeting-banner" class="glass-card greeting-card">
+          <div class="greeting-header">
+            <span class="greeting-icon">✨</span>
+            <span class="greeting-title">پیام خوش‌آمد هوشمند</span>
+          </div>
+          <div id="greeting-text" class="greeting-body">در حال فراخوانی وضعیت زنده سیستم...</div>
+        </div>
+
+        <div id="chat-messages" class="chat-feed"></div>
+
+        <form id="chat-form" class="chat-input-row">
+          <input type="text" id="chat-input" placeholder="پیام یا دستور مهندسی را به فارسی بنویسید..." autocomplete="off">
+          <button type="submit" class="submit-btn">ارسال</button>
+        </form>
+      </section>
+
+      <!-- Capabilities Panel -->
+      <section id="panel-capabilities" class="tab-panel">
+        <div class="panel-header">
+          <h3>رجیستری قابلیت‌های اثبات‌شده بر اساس شواهد زنده</h3>
+          <p class="subtitle">هیچ قابلیتی بدون تست واقعی در دسترس اعلام نمی‌شود.</p>
+        </div>
+        <div id="capabilities-list" class="grid-cards"></div>
+      </section>
+
+      <!-- Terminal Panel -->
+      <section id="panel-terminal" class="tab-panel">
+        <div class="terminal-container glass-card">
+          <div class="terminal-bar">
+            <span>bash / runtime session</span>
+            <button id="btn-clear-term" class="tiny-btn">پاکسازی</button>
+          </div>
+          <pre id="terminal-screen" class="terminal-output"></pre>
+          <form id="terminal-form" class="terminal-input-bar">
+            <span class="term-prompt">$</span>
+            <input type="text" id="term-input" placeholder="دستور مجاز در فضای کاری..." autocomplete="off">
+          </form>
+        </div>
+      </section>
+
+      <!-- Upgrades Panel -->
+      <section id="panel-upgrades" class="tab-panel">
+        <div class="panel-header">
+          <h3>پیشنهادات ارتقای مهندسی بر اساس شواهد</h3>
+          <p class="subtitle">پیشنهادات هدفمند برای تقویت قابلیت‌های عملیاتی</p>
+        </div>
+        <div id="upgrades-list" class="grid-cards"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

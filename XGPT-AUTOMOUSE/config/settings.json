@@ -1,0 +1,48 @@
+{
+  "product": "XGPT AUTOMOUSE",
+  "version": "1.0.0",
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8080,
+    "thread_workers": 16
+  },
+  "workspace": {
+    "root": "workspace",
+    "max_file_bytes": 1048576,
+    "blocked_paths": [".git", "__pycache__", "node_modules", ".env"]
+  },
+  "database": {
+    "path": "database/xgpt.db"
+  },
+  "freetoken": {
+    "base_url": "",
+    "api_key": "",
+    "preferred_model": "auto-smart",
+    "fast_model": "auto-fast",
+    "timeout_seconds": 60,
+    "note": "Point base_url at a running FreeToken instance (e.g. http://127.0.0.1:3000). Leave empty to keep the gateway NOT_CONFIGURED."
+  },
+  "opencode": {
+    "binary": "opencode",
+    "timeout_seconds": 300,
+    "config_dir": "",
+    "note": "XGPT never overwrites the user's OpenCode configuration. Install via: npm i -g opencode-ai"
+  },
+  "mcp": {
+    "servers": [],
+    "note": "Each entry: {\"name\": \"...\", \"command\": [\"...\"], \"args\": [...], \"env\": {}}"
+  },
+  "android": {
+    "adb_binary": "adb",
+    "note": "Adapters detect real device state. Nothing is assumed."
+  },
+  "capabilities": {
+    "deep_verify_interval_seconds": 3600,
+    "light_check_interval_seconds": 120
+  },
+  "security": {
+    "auto_approve_risk_levels": ["read", "low"],
+    "require_approval_risk_levels": ["medium", "high", "critical"],
+    "never_auto": ["delete_user_files", "wipe_database", "replace_system_config", "remove_backups", "change_android_security", "expose_local_service", "install_privileged"]
+  }
+}
