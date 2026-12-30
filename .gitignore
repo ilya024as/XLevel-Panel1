@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.db-wal
+*.db-shm
+*.bak
+XGPT-AUTOMOUSE/engines/freetoken/upstream/
+XGPT-AUTOMOUSE/workspace/
