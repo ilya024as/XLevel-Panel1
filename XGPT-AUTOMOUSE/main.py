@@ -51,11 +51,12 @@ def main():
         print(f"  - {cap_id:22} : [{state:22}] {detail[:40]}")
 
     server_cfg = settings.get("server", {})
-    host = server_cfg.get("host", "0.0.0.0")
+    host = server_cfg.get("host", "127.0.0.1")
     port = int(server_cfg.get("port", 8080))
+    max_req_bytes = int(server_cfg.get("max_request_bytes", 1048576))
 
     dashboard_dir = BASE_DIR / "apps" / "dashboard"
-    server = XGPTServer(host, port, assistant, dashboard_dir)
+    server = XGPTServer(host, port, assistant, dashboard_dir, max_request_bytes=max_req_bytes)
     server.start()
 
 

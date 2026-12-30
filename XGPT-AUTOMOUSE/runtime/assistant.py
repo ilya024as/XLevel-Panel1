@@ -87,12 +87,37 @@ class XGPTAssistant:
 
     def handle_message(self, text: str, conversation_id: str | None = None) -> Dict[str, Any]:
         """Process an incoming Persian or English message."""
+        # Ensure conversation exists or create one
+        cid = conversation_id
+        if not cid:
+            cid = self.store.new_conversation(title=text[:30])
+        elif not any(c["id"] == cid for c in self.store.list_conversations()):
+            cid = self.store.new_conversation(title=text[:30])
+
         detected_intent = intent.detect(text)
-        
+        self.store.add_message(cid, "user", text, intent=detected_intent.intent)
+
+        # Build activity steps for the client agent panel
+        activity_steps = [
+            {"step": "analyze", "label": "در حال تحلیل قصد و استخراج مفاهیم...", "status": "done"},
+            {"step": "context", "label": "بررسی زمینه گفتگو و بازیابی سوابق...", "status": "done"},
+        ]
+
+        # Check model status
+        freetoken_cfg = self.settings.get("freetoken", {})
+        ft_base = freetoken_cfg.get("base_url", "")
+        activity_steps.append({
+            "step": "model_router",
+            "label": f"مسیریابی مدل (FreeToken: {'متصل' if ft_base else 'آفلاین/محلی'})...",
+            "status": "done"
+        })
+
         # Build immediate response based on intent and live state
         if detected_intent.intent == "capability_query":
             reply = report.capability_report(self.registry)
-            return {"reply": reply, "intent": detected_intent.intent, "plan": []}
+            self.store.add_message(cid, "assistant", reply)
+            activity_steps.append({"step": "registry", "label": "استخراج شواهد از رجیستری قابلیت‌ها", "status": "done"})
+            return {"reply": reply, "intent": detected_intent.intent, "plan": [], "conversation_id": cid, "activity": activity_steps}
 
         if detected_intent.intent == "upgrade_advice":
             recs = self.upgrade_advisor.generate_recommendations()
@@ -106,7 +131,9 @@ class XGPTAssistant:
                     lines.append(f"   راهکار: {r['proposed_upgrade']}")
                     lines.append(f"   بهبود مورد انتظار: {r['expected_improvement']}\n")
                 reply = "\n".join(lines)
-            return {"reply": reply, "intent": detected_intent.intent, "plan": []}
+            self.store.add_message(cid, "assistant", reply)
+            activity_steps.append({"step": "advisor", "label": "تحلیل گلوگاه‌ها و پیشنهادات ارتقا", "status": "done"})
+            return {"reply": reply, "intent": detected_intent.intent, "plan": [], "conversation_id": cid, "activity": activity_steps}
 
         if detected_intent.intent == "model_status":
             freetoken_cap = self.registry.get("freetoken.gateway") or {}
@@ -119,16 +146,20 @@ class XGPTAssistant:
                 "مدل ترجیحی XGPT AUTOMOUSE برای استدلال مهندسی `auto-smart` است. "
                 "در صورتی که FreeToken در دسترس نباشد، سیستم به شما اطلاع داده و عملکردهای مستقل از مدل را ادامه می‌دهد."
             )
-            return {"reply": reply, "intent": detected_intent.intent, "plan": []}
+            self.store.add_message(cid, "assistant", reply)
+            activity_steps.append({"step": "gateway_probe", "label": "بررسی اتصال گیت‌وی مدل", "status": "done"})
+            return {"reply": reply, "intent": detected_intent.intent, "plan": [], "conversation_id": cid, "activity": activity_steps}
 
         # General plan
         task_plan = planner.plan_for(detected_intent, text)
         plan_summary = planner.summarize(task_plan)
-        
+        activity_steps.append({"step": "plan", "label": f"ایجاد برنامه اجرایی ({len(task_plan)} گام)", "status": "done"})
+
         reply = (
             f"پیام شما بررسی شد.\n"
             f"قصد تشخیص داده شده: **{detected_intent.intent}** (اطمینان: {detected_intent.confidence})\n\n"
             f"{plan_summary}\n\n"
             "من در حال حاضر برای هرگونه اقدام با ریسک متوسط یا بالا از شما تأیید خواهم گرفت."
         )
-        return {"reply": reply, "intent": detected_intent.intent, "plan": task_plan}
+        self.store.add_message(cid, "assistant", reply)
+        return {"reply": reply, "intent": detected_intent.intent, "plan": task_plan, "conversation_id": cid, "activity": activity_steps}

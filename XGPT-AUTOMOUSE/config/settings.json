@@ -2,21 +2,27 @@
   "product": "XGPT AUTOMOUSE",
   "version": "1.0.0",
   "server": {
-    "host": "0.0.0.0",
+    "host": "127.0.0.1",
     "port": 8080,
+    "allow_lan": false,
+    "max_request_bytes": 1048576,
     "thread_workers": 16
   },
   "workspace": {
     "root": "workspace",
     "max_file_bytes": 1048576,
-    "blocked_paths": [".git", "__pycache__", "node_modules", ".env"]
+    "blocked_paths": [
+      ".git",
+      "__pycache__",
+      "node_modules",
+      ".env"
+    ]
   },
   "database": {
     "path": "database/xgpt.db"
   },
   "freetoken": {
-    "base_url": "",
-    "api_key": "",
+    "base_url": "http://127.0.0.1:3000",
     "preferred_model": "auto-smart",
     "fast_model": "auto-fast",
     "timeout_seconds": 60,
@@ -38,11 +44,15 @@
   },
   "capabilities": {
     "deep_verify_interval_seconds": 3600,
-    "light_check_interval_seconds": 120
+    "light_check_interval_seconds": 300
   },
   "security": {
-    "auto_approve_risk_levels": ["read", "low"],
-    "require_approval_risk_levels": ["medium", "high", "critical"],
-    "never_auto": ["delete_user_files", "wipe_database", "replace_system_config", "remove_backups", "change_android_security", "expose_local_service", "install_privileged"]
+    "approval_policy": {
+      "read": "auto",
+      "low": "auto",
+      "medium": "require_approval",
+      "high": "require_approval",
+      "critical": "manual_confirm_required"
+    }
   }
 }
