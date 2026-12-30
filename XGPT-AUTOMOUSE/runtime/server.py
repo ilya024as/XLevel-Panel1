@@ -4,27 +4,38 @@ Provides endpoints for:
 - /api/greeting: returns Intelligent Capability Greeting
 - /api/capabilities: live capabilities list
 - /api/chat: Persian conversation processing
+- /api/conversations: list & new conversations
+- /api/conversations/<id>/messages: conversation message history
 - /api/probes/run: trigger live capability probe suite
-- /api/terminal/exec: terminal command execution with gateway policy check
+- /api/terminal/session/create: create interactive PTY session
+- /api/terminal/session/list: list active interactive sessions
+- /api/terminal/session/write: write input to PTY session
+- /api/terminal/session/read: read output buffer from PTY session
+- /api/terminal/session/kill: terminate interactive PTY session
+- /api/terminal/exec: legacy one-shot command execution through execution gateway
+- /api/providers/freetoken/status: get FreeToken provider configuration & live test status
+- /api/providers/freetoken/save: save FreeToken settings securely
+- /api/providers/freetoken/test: run live connection and model catalog probe
+- /api/workspace/files: list workspace project files
+- /api/workspace/file/read: read workspace file content
+- /api/workspace/file/write: edit/save workspace file
 - /api/upgrades: upgrade advisor recommendations
 - /api/system/health: system metrics & live status
 - Serving the Cyber Glass mobile-first UI
-
-Security & Hardening:
-- Default binding to 127.0.0.1 (local only) unless allow_lan is explicitly enabled.
-- Request payload size limits (rejects > max_request_bytes).
-- Path containment for static files (prevents path traversal outside dashboard_dir).
-- CORS origin restriction (only self or explicit origin, no open wildcards on state-modifying requests).
-- Graceful server shutdown support.
 """
 from __future__ import annotations
 
 import json
 import mimetypes
+import os
+import shutil
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+from runtime.terminal import TerminalManager
+from engines.freetoken.gateway import FreeTokenGateway
 
 
 class XGPTServer:
@@ -34,12 +45,14 @@ class XGPTServer:
         self.assistant = assistant
         self.dashboard_dir = Path(dashboard_dir).resolve()
         self.max_request_bytes = max_request_bytes
+        self.terminal_manager = TerminalManager(assistant.workspace_root)
         self.httpd = None
 
     def create_handler(self):
         assistant = self.assistant
         dashboard_dir = self.dashboard_dir
         max_bytes = self.max_request_bytes
+        term_mgr = self.terminal_manager
 
         class Handler(BaseHTTPRequestHandler):
             server_version = "XGPT-Automouse/1.0"
@@ -66,6 +79,7 @@ class XGPTServer:
             def do_GET(self):
                 parsed = urlparse(self.path)
                 path = parsed.path
+                qs = parse_qs(parsed.query)
 
                 if path == "/api/greeting":
                     greeting = assistant.get_greeting()
@@ -92,6 +106,79 @@ class XGPTServer:
                         "freetoken_configured": assistant.settings.get("freetoken", {}).get("base_url") != "",
                         "opencode_installed": assistant.settings.get("opencode", {}).get("binary", "opencode") is not None
                     })
+                    return
+
+                elif path == "/api/conversations":
+                    convs = assistant.store.list_conversations()
+                    self._send_json({"conversations": convs})
+                    return
+
+                elif path.startswith("/api/conversations/") and path.endswith("/messages"):
+                    parts = path.split("/")
+                    cid = parts[3]
+                    history = assistant.store.history(cid, limit=50)
+                    self._send_json({"conversation_id": cid, "messages": history})
+                    return
+
+                elif path == "/api/terminal/session/list":
+                    sessions = term_mgr.list_sessions()
+                    self._send_json({"sessions": sessions})
+                    return
+
+                elif path == "/api/terminal/session/read":
+                    sid = qs.get("id", [""])[0]
+                    output = term_mgr.read(sid) if sid else ""
+                    self._send_json({"session_id": sid, "output": output})
+                    return
+
+                elif path == "/api/providers/freetoken/status":
+                    cfg = assistant.settings.get("freetoken", {})
+                    base_url = cfg.get("base_url", "")
+                    masked_key = ""
+                    if cfg.get("api_key"):
+                        masked_key = "••••••••" + cfg.get("api_key")[-4:] if len(cfg.get("api_key")) >= 4 else "••••••••"
+                    status_state = "NOT_CONFIGURED" if not base_url else "CONFIGURED"
+                    self._send_json({
+                        "provider": "FreeToken",
+                        "base_url": base_url,
+                        "has_key": bool(cfg.get("api_key")),
+                        "masked_key": masked_key,
+                        "preferred_model": cfg.get("preferred_model", "auto-smart"),
+                        "fast_model": cfg.get("fast_model", "auto-fast"),
+                        "state": status_state
+                    })
+                    return
+
+                elif path == "/api/workspace/files":
+                    ws_root = assistant.workspace_root
+                    files_list = []
+                    for root, dirs, files in os.walk(ws_root):
+                        # skip hidden
+                        dirs[:] = [d for d in dirs if not d.startswith(".")]
+                        for f in files:
+                            if f.startswith("."):
+                                continue
+                            full = Path(root) / f
+                            rel = full.relative_to(ws_root)
+                            files_list.append({
+                                "path": str(rel),
+                                "size": full.stat().st_size,
+                                "is_dir": False
+                            })
+                    self._send_json({"workspace": str(ws_root), "files": files_list})
+                    return
+
+                elif path == "/api/workspace/file/read":
+                    rel = qs.get("path", [""])[0]
+                    target = (assistant.workspace_root / rel).resolve()
+                    if assistant.workspace_root not in target.parents and target != assistant.workspace_root:
+                        self.send_error(403, "Forbidden path outside workspace")
+                        return
+                    if target.is_file():
+                        content = target.read_text(encoding="utf-8", errors="replace")
+                        self._send_json({"path": rel, "content": content})
+                    else:
+                        self.send_error(404, "File Not Found")
                     return
 
                 # Static files with strict path containment
@@ -139,13 +226,33 @@ class XGPTServer:
 
                 if path == "/api/chat":
                     message = data.get("message", "")
-                    res = assistant.handle_message(message)
+                    cid = data.get("conversation_id", "")
+                    res = assistant.handle_message(message, conversation_id=cid)
                     self._send_json(res)
                     return
 
-                elif path == "/api/probes/run":
-                    results = assistant.run_all_probes()
-                    self._send_json({"status": "completed", "results": results})
+                elif path == "/api/conversations/new":
+                    title = data.get("title", "گفتگوی جدید")
+                    cid = assistant.store.new_conversation(title=title)
+                    self._send_json({"conversation_id": cid, "title": title})
+                    return
+
+                elif path == "/api/terminal/session/create":
+                    sid = term_mgr.spawn()
+                    self._send_json({"session_id": sid, "status": "active"})
+                    return
+
+                elif path == "/api/terminal/session/write":
+                    sid = data.get("session_id", "")
+                    cmd = data.get("input", "")
+                    ok = term_mgr.write(sid, cmd)
+                    self._send_json({"session_id": sid, "success": ok})
+                    return
+
+                elif path == "/api/terminal/session/kill":
+                    sid = data.get("session_id", "")
+                    ok = term_mgr.kill(sid)
+                    self._send_json({"session_id": sid, "killed": ok})
                     return
 
                 elif path == "/api/terminal/exec":
@@ -157,10 +264,56 @@ class XGPTServer:
                         self._send_json({"status": "FAILED", "stderr": str(e)}, status=400)
                     return
 
+                elif path == "/api/providers/freetoken/save":
+                    base_url = data.get("base_url", "").strip()
+                    api_key = data.get("api_key", "").strip()
+                    pref_model = data.get("preferred_model", "auto-smart").strip()
+
+                    config_file = Path(__file__).resolve().parents[1] / "config" / "settings.json"
+                    current_settings = {}
+                    if config_file.is_file():
+                        try:
+                            current_settings = json.loads(config_file.read_text(encoding="utf-8"))
+                        except Exception:
+                            current_settings = {}
+
+                    ft_cfg = current_settings.setdefault("freetoken", {})
+                    ft_cfg["base_url"] = base_url
+                    if api_key:
+                        ft_cfg["api_key"] = api_key
+                    ft_cfg["preferred_model"] = pref_model
+
+                    # Also update assistant runtime settings
+                    assistant.settings.setdefault("freetoken", {}).update(ft_cfg)
+
+                    config_file.write_text(json.dumps(current_settings, indent=2, ensure_ascii=False), encoding="utf-8")
+                    self._send_json({"success": True, "message": "تنظیمات FreeToken با موفقیت ذخیره شد."})
+                    return
+
+                elif path == "/api/providers/freetoken/test":
+                    cfg = assistant.settings.get("freetoken", {})
+                    base = (data.get("base_url") or cfg.get("base_url") or "").strip()
+                    key = (data.get("api_key") or cfg.get("api_key") or "").strip()
+                    gw = FreeTokenGateway(base_url=base, api_key=key)
+                    health = gw.health()
+                    self._send_json(health)
+                    return
+
+                elif path == "/api/workspace/file/write":
+                    rel = data.get("path", "")
+                    content = data.get("content", "")
+                    target = (assistant.workspace_root / rel).resolve()
+                    if assistant.workspace_root not in target.parents and target != assistant.workspace_root:
+                        self.send_error(403, "Forbidden path outside workspace")
+                        return
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                    self._send_json({"success": True, "path": rel})
+                    return
+
                 self.send_error(404, "Endpoint Not Found")
 
             def log_message(self, format, *args):
-                # Suppress noisy standard request logs or pipe to standard logging
                 pass
 
         return Handler

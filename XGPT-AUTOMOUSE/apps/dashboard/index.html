@@ -3,85 +3,216 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>XGPT AUTOMOUSE · محیط مهندسی هوشمند</title>
+  <title>XGPT AUTOMOUSE · مهندسی هوشمند</title>
   <link rel="stylesheet" href="css/cyber-glass.css">
 </head>
 <body>
-  <div class="cyber-container">
-    <!-- Top Glass Header -->
-    <header class="glass-header">
-      <div class="brand-badge">
-        <span class="pulse-dot"></span>
-        <span class="brand-name">XGPT AUTOMOUSE</span>
-        <span class="system-tag">Autonomous Core</span>
+  <div class="app-viewport">
+    <!-- Top Bar -->
+    <header class="app-header">
+      <div class="brand-row">
+        <span class="status-indicator-dot" id="system-status-dot" title="هسته خودران آماده"></span>
+        <h1 class="brand-title">XGPT <span class="brand-sub">AUTOMOUSE</span></h1>
       </div>
-      <div class="header-actions">
-        <button id="btn-probe" class="glass-btn" title="اجرای پروب‌های زنده">
-          <span class="btn-icon">⚡</span>
-          <span class="btn-label">تست قابلیت‌ها</span>
-        </button>
+      <div class="header-tools">
+        <span class="model-badge-active" id="active-model-label">auto-smart</span>
       </div>
     </header>
 
-    <!-- Main Navigation Bar (Mobile-first tabs) -->
-    <nav class="glass-nav">
-      <button class="nav-tab active" data-tab="chat">💬 گفتگو</button>
-      <button class="nav-tab" data-tab="capabilities">🛡️ قابلیت‌ها</button>
-      <button class="nav-tab" data-tab="terminal">💻 ترمینال</button>
-      <button class="nav-tab" data-tab="upgrades">🚀 ارتقاها</button>
+    <!-- Main 4-Tab Navigation -->
+    <nav class="app-tabs-nav">
+      <button class="nav-btn active" data-tab="chat">
+        <span class="tab-icon">💬</span>
+        <span class="tab-text">گفتگو</span>
+      </button>
+      <button class="nav-btn" data-tab="workspace">
+        <span class="tab-icon">📁</span>
+        <span class="tab-text">فضای کار</span>
+      </button>
+      <button class="nav-btn" data-tab="terminal">
+        <span class="tab-icon">💻</span>
+        <span class="tab-text">ترمینال</span>
+      </button>
+      <button class="nav-btn" data-tab="settings">
+        <span class="tab-icon">⚙️</span>
+        <span class="tab-text">تنظیمات</span>
+      </button>
     </nav>
 
-    <!-- Content Workspace -->
-    <main class="workspace-view">
-      <!-- Chat Panel -->
-      <section id="panel-chat" class="tab-panel active">
-        <div id="greeting-banner" class="glass-card greeting-card">
-          <div class="greeting-header">
-            <span class="greeting-icon">✨</span>
-            <span class="greeting-title">پیام خوش‌آمد هوشمند</span>
-          </div>
-          <div id="greeting-text" class="greeting-body">در حال فراخوانی وضعیت زنده سیستم...</div>
+    <!-- Content Workspace Views -->
+    <main class="app-main-content">
+      <!-- 1. Intelligent Chat Tab -->
+      <section id="tab-chat" class="view-panel active">
+        <div class="chat-conversations-bar">
+          <button id="btn-new-chat" class="subtle-action-btn">✨ گفتگوی جدید</button>
+          <span class="conv-active-title" id="current-conv-title">گفتگوی اصلی</span>
         </div>
 
-        <div id="chat-messages" class="chat-feed"></div>
+        <div id="chat-stream-feed" class="chat-history-feed">
+          <!-- Initial Welcome Card -->
+          <div class="message-row row-assistant">
+            <div class="bubble-assistant">
+              <div class="assistant-name-tag">XGPT Core</div>
+              <div id="greeting-live-content" class="bubble-text">در حال آماده‌سازی محیط کاری و فراخوانی وضعیت زنده...</div>
+            </div>
+          </div>
+        </div>
 
-        <form id="chat-form" class="chat-input-row">
-          <input type="text" id="chat-input" placeholder="پیام یا دستور مهندسی را به فارسی بنویسید..." autocomplete="off">
-          <button type="submit" class="submit-btn">ارسال</button>
+        <!-- Agent Live Activity Panel (Collapsible) -->
+        <div id="agent-activity-panel" class="activity-drawer collapsed">
+          <div class="drawer-header" id="toggle-activity-drawer">
+            <span class="activity-pulse">⚡</span>
+            <span class="activity-title" id="activity-status-text">فعالیت‌های عامل هوشمند</span>
+            <span class="drawer-arrow">▼</span>
+          </div>
+          <div class="drawer-body" id="activity-steps-container">
+            <div class="activity-step-item">سیستم آماده دریافت وظایف مهندسی است.</div>
+          </div>
+        </div>
+
+        <!-- Chat Composer Row (Fixed Bottom) -->
+        <form id="chat-composer-form" class="chat-composer">
+          <div class="input-wrapper">
+            <textarea id="chat-text-input" placeholder="پیام یا دستور مهندسی را بنویسید..." rows="1" autocomplete="off"></textarea>
+          </div>
+          <div class="composer-actions">
+            <button type="submit" id="btn-send-message" class="send-action-btn" title="ارسال پیام">
+              <span>↑</span>
+            </button>
+            <button type="button" id="btn-stop-generation" class="stop-action-btn hidden" title="توقف">
+              <span>■</span>
+            </button>
+          </div>
         </form>
       </section>
 
-      <!-- Capabilities Panel -->
-      <section id="panel-capabilities" class="tab-panel">
-        <div class="panel-header">
-          <h3>رجیستری قابلیت‌های اثبات‌شده بر اساس شواهد زنده</h3>
-          <p class="subtitle">هیچ قابلیتی بدون تست واقعی در دسترس اعلام نمی‌شود.</p>
+      <!-- 2. Workspace Tab -->
+      <section id="tab-workspace" class="view-panel">
+        <div class="workspace-split">
+          <div class="workspace-sidebar glass-surface">
+            <div class="sidebar-header">
+              <span class="sidebar-title">پروژه و فایل‌ها</span>
+              <button id="btn-refresh-files" class="tiny-icon-btn" title="بروزرسانی">↻</button>
+            </div>
+            <div id="workspace-file-tree" class="file-tree-list">
+              <div class="loading-placeholder">در حال خواندن فایل‌های فضای کاری...</div>
+            </div>
+          </div>
+
+          <div class="workspace-editor-area glass-surface">
+            <div class="editor-header">
+              <span id="active-file-path" class="file-tab-label">هیچ فایلی باز نیست</span>
+              <button id="btn-save-file" class="action-btn-small" disabled>ذخیره فایل</button>
+            </div>
+            <textarea id="file-editor-content" class="code-editor" placeholder="برای نمایش و ویرایش، فایلی را از ستون سمت راست انتخاب کنید..." spellcheck="false"></textarea>
+          </div>
         </div>
-        <div id="capabilities-list" class="grid-cards"></div>
       </section>
 
-      <!-- Terminal Panel -->
-      <section id="panel-terminal" class="tab-panel">
-        <div class="terminal-container glass-card">
-          <div class="terminal-bar">
-            <span>bash / runtime session</span>
-            <button id="btn-clear-term" class="tiny-btn">پاکسازی</button>
+      <!-- 3. Dedicated Professional Terminal Tab -->
+      <section id="tab-terminal" class="view-panel">
+        <div class="pro-terminal-container">
+          <!-- Terminal Toolbar -->
+          <div class="terminal-toolbar">
+            <div class="term-left-tools">
+              <span class="term-badge">PTY Bash</span>
+              <select id="term-session-select" class="session-dropdown" title="انتخاب نشست"></select>
+              <button id="btn-term-new-session" class="tool-btn" title="نشست جدید">+</button>
+            </div>
+            <div class="term-right-tools">
+              <span id="term-cwd-label" class="term-cwd">~/workspace</span>
+              <button id="btn-term-clear" class="tool-btn" title="پاکسازی صفحه">Clear</button>
+              <button id="btn-term-kill" class="tool-btn btn-danger" title="توقف نشست">Kill</button>
+            </div>
           </div>
-          <pre id="terminal-screen" class="terminal-output"></pre>
-          <form id="terminal-form" class="terminal-input-bar">
-            <span class="term-prompt">$</span>
-            <input type="text" id="term-input" placeholder="دستور مجاز در فضای کاری..." autocomplete="off">
+
+          <!-- Terminal Screen -->
+          <pre id="pro-terminal-screen" class="terminal-screen-buffer" tabindex="0"></pre>
+
+          <!-- Interactive Command Prompt -->
+          <form id="pro-terminal-form" class="terminal-prompt-row">
+            <span class="prompt-sym">$</span>
+            <input type="text" id="pro-terminal-input" placeholder="دستور را وارد کنید و Enter بزنید..." autocomplete="off" spellcheck="false">
           </form>
         </div>
       </section>
 
-      <!-- Upgrades Panel -->
-      <section id="panel-upgrades" class="tab-panel">
-        <div class="panel-header">
-          <h3>پیشنهادات ارتقای مهندسی بر اساس شواهد</h3>
-          <p class="subtitle">پیشنهادات هدفمند برای تقویت قابلیت‌های عملیاتی</p>
+      <!-- 4. Settings & Providers Tab -->
+      <section id="tab-settings" class="view-panel">
+        <div class="settings-layout">
+          <!-- Sub-navigation for Settings -->
+          <div class="settings-subnav">
+            <button class="settings-nav-item active" data-sub="providers">پرووایدرها و مدل‌ها (FreeToken)</button>
+            <button class="settings-nav-item" data-sub="general">عمومی و زمان‌اجرا</button>
+            <button class="settings-nav-item" data-sub="security">امنیت و گیت‌وی</button>
+          </div>
+
+          <!-- FreeToken / Providers Section -->
+          <div id="settings-section-providers" class="settings-card glass-surface active">
+            <div class="card-header-bar">
+              <div class="provider-title-group">
+                <h3>پیکربندی گیت‌وی مدل FreeToken</h3>
+                <span id="provider-state-tag" class="badge-tag tag-muted">NOT_CONFIGURED</span>
+              </div>
+            </div>
+            <p class="section-lead-text">
+              پروژه رسمی FreeToken مدل‌های رایگان هوش مصنوعی را از طریق API استاندارد و سازگار با OpenAI با قابلیت Auto Smart ارائه می‌دهد.
+            </p>
+
+            <form id="form-freetoken-config" class="settings-form">
+              <div class="form-group">
+                <label for="ft-base-url">آدرس پایه API (Base URL):</label>
+                <input type="url" id="ft-base-url" placeholder="مثال: http://127.0.0.1:3000 یا آدرس سرور FreeToken" autocomplete="off">
+                <span class="field-hint">آدرس نمونه فعال FreeToken محلی یا ریموت خود را وارد نمایید.</span>
+              </div>
+
+              <div class="form-group">
+                <label for="ft-api-key">توکن / کلید دسترسی (API Key):</label>
+                <div class="password-input-row">
+                  <input type="password" id="ft-api-key" placeholder="Bearer Token (اختیاری برای سرورهای بدون رمز)" autocomplete="off">
+                  <button type="button" id="btn-toggle-key-visibility" class="mini-btn">نمایش</button>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="ft-preferred-model">مدل پیش‌فرض (استدلال خودکار):</label>
+                <select id="ft-preferred-model" class="dropdown-select">
+                  <option value="auto-smart" selected>auto-smart (پیشنهادی - مسیریابی هوشمند)</option>
+                  <option value="auto-fast">auto-fast (سریع و کم‌تاخیر)</option>
+                </select>
+              </div>
+
+              <div class="form-actions-row">
+                <button type="submit" id="btn-save-provider" class="btn-primary">ذخیره تنظیمات</button>
+                <button type="button" id="btn-test-provider" class="btn-secondary">تست اتصال زنده</button>
+              </div>
+            </form>
+
+            <div id="provider-test-result-box" class="test-result-output hidden"></div>
+          </div>
+
+          <!-- General Section -->
+          <div id="settings-section-general" class="settings-card glass-surface">
+            <h3>تنظیمات عمومی و سیستم</h3>
+            <p class="section-lead-text">اطلاعات محیط زمان‌اجرا و آدرس گوش‌دادن سرور.</p>
+            <div class="info-table">
+              <div class="info-row"><span>میزبان سرور:</span><strong class="ltr-text">127.0.0.1:8080</strong></div>
+              <div class="info-row"><span>دایرکتوری کاری:</span><strong class="ltr-text">~/work/XGPT-AUTOMOUSE</strong></div>
+              <div class="info-row"><span>موتور کدنویسی:</span><strong>OpenCode v1.19.6</strong></div>
+            </div>
+          </div>
+
+          <!-- Security Section -->
+          <div id="settings-section-security" class="settings-card glass-surface">
+            <h3>سیاست‌های امنیتی Execution Gateway</h3>
+            <p class="section-lead-text">مرزهای تأیید خودکار و حفاظت از فایل‌های سیستم.</p>
+            <div class="info-table">
+              <div class="info-row"><span>عملیات خواندن (Read):</span><strong>تأیید خودکار در فضای کاری</strong></div>
+              <div class="info-row"><span>ریسک متوسط/بالا (Write/Exec):</span><strong>نیازمند تأیید صریح کاربر</strong></div>
+              <div class="info-row"><span>فرامین مخرب (rm -rf /, mkfs):</span><strong class="danger-text">مسدودسازی قطعی پیش از اجرا</strong></div>
+            </div>
+          </div>
         </div>
-        <div id="upgrades-list" class="grid-cards"></div>
       </section>
     </main>
   </div>

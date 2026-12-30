@@ -130,3 +130,22 @@ class TerminalManager:
         except OSError:
             pass
         return True
+
+    def list_sessions(self) -> list[dict]:
+        with self._lock:
+            return [
+                {
+                    "id": s.session_id,
+                    "pid": s.pid,
+                    "alive": s.alive,
+                    "cwd": str(s.cwd)
+                }
+                for s in self.sessions.values()
+            ]
+
+    def get_or_create_default(self) -> str:
+        with self._lock:
+            alive = [s.session_id for s in self.sessions.values() if s.alive]
+            if alive:
+                return alive[0]
+        return self.spawn()
