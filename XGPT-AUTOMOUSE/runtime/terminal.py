@@ -3,18 +3,24 @@
 Manages persistent pseudo-terminals (PTY) or bi-directional subshell sessions
 connected to the managed workspace runtime.
 Never simulates output — communicates with real processes.
+
+Security & Reliability Hardening (Phase 6.1):
+- Cryptographically strong, unguessable session tokens (secrets.token_hex(16)).
+- Bounded input sizes (max 64KB per write).
+- Bounded output scrollback buffer (ring buffer capped to 2000 lines / ~128KB).
+- Session ownership and lifecycle tracking (alive, exit_code, pid).
+- Safe cleanup of processes and file descriptors on kill or exit.
 """
 from __future__ import annotations
 
 import os
 import pty
+import secrets
 import select
 import subprocess
-import termios
 import threading
-import uuid
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 
 class TerminalSession:
@@ -24,13 +30,14 @@ class TerminalSession:
         self.pid = pid
         self.cwd = cwd
         self.alive = True
-        self.output_buffer: list[str] = []
+        self.exit_code: Optional[int] = None
+        self.output_buffer: List[str] = []
         self._lock = threading.Lock()
 
     def append_output(self, text: str):
         with self._lock:
             self.output_buffer.append(text)
-            # Keep reasonable scrollback in memory (~100KB)
+            # Enforce bounded ring buffer to prevent memory exhaustion
             if len(self.output_buffer) > 2000:
                 self.output_buffer = self.output_buffer[-1000:]
 
@@ -45,14 +52,15 @@ class TerminalManager:
     """Manages real interactive terminal sessions with PTY support."""
 
     def __init__(self, default_cwd: Path):
-        self.default_cwd = default_cwd
+        self.default_cwd = Path(default_cwd).resolve()
         self.sessions: Dict[str, TerminalSession] = {}
         self._threads: Dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
 
     def spawn(self, cols: int = 80, rows: int = 24, cwd: Optional[Path] = None) -> str:
-        session_id = str(uuid.uuid4())[:8]
-        work_dir = cwd or self.default_cwd
+        # Secure, unguessable token (128-bit entropy)
+        session_id = secrets.token_hex(16)
+        work_dir = Path(cwd).resolve() if cwd else self.default_cwd
 
         master_fd, slave_fd = pty.openpty()
 
@@ -60,17 +68,18 @@ class TerminalManager:
         env["TERM"] = "xterm-256color"
         env["LANG"] = "en_US.UTF-8"
 
-        pid = subprocess.Popen(
-            ["/bin/bash"],
-            preexec_fn=os.setsid,
-            stdin=slave_fd,
-            stdout=slave_fd,
-            stderr=slave_fd,
-            cwd=str(work_dir),
-            env=env
-        ).pid
-
-        os.close(slave_fd)
+        try:
+            pid = subprocess.Popen(
+                ["/bin/bash"],
+                preexec_fn=os.setsid,
+                stdin=slave_fd,
+                stdout=slave_fd,
+                stderr=slave_fd,
+                cwd=str(work_dir),
+                env=env
+            ).pid
+        finally:
+            os.close(slave_fd)
 
         session = TerminalSession(session_id, master_fd, pid, work_dir)
         with self._lock:
@@ -97,9 +106,20 @@ class TerminalManager:
                     session.append_output(data.decode("utf-8", "replace"))
             except (OSError, ValueError):
                 break
+
         session.alive = False
+        # Collect exit code if process exited
+        try:
+            _, status = os.waitpid(session.pid, os.WNOHANG)
+            session.exit_code = os.waitstatus_to_exitcode(status)
+        except OSError:
+            session.exit_code = -1
 
     def write(self, session_id: str, data: str) -> bool:
+        # Bound input payload to prevent buffer flooding attacks (max 64KB)
+        if len(data) > 65536:
+            data = data[:65536]
+
         session = self.sessions.get(session_id)
         if not session or not session.alive:
             return False
@@ -138,6 +158,7 @@ class TerminalManager:
                     "id": s.session_id,
                     "pid": s.pid,
                     "alive": s.alive,
+                    "exit_code": s.exit_code,
                     "cwd": str(s.cwd)
                 }
                 for s in self.sessions.values()

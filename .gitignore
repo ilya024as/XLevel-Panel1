@@ -6,5 +6,7 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.bak
+.secrets.json
+XGPT-AUTOMOUSE/config/.secrets.json
 XGPT-AUTOMOUSE/engines/freetoken/upstream/
 XGPT-AUTOMOUSE/workspace/
