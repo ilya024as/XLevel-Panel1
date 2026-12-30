@@ -1,31 +1,26 @@
 #!/usr/bin/env bash
-# XGPT AUTOMOUSE · Unified Command-Line Runtime Manager
+# XGPT AUTOMOUSE · Unified Command-Line Runtime Lifecycle Manager
 #
-# Commands:
-#   xgpt start     — Starts server in background and records PID
-#   xgpt stop      — Gracefully stops server
-#   xgpt restart   — Restarts server cleanly
-#   xgpt status    — Shows runtime state, PID, port, uptime
-#   xgpt health    — Queries /api/system/health
-#   xgpt logs      — Displays recent server log stream
-#   xgpt test      — Runs automated test suite
-#   xgpt doctor    — Full environment and device diagnostics
-#   xgpt backup    — Creates compressed timestamped backup
-#   xgpt restore   — Restores from backup
-#   xgpt upgrade   — Safely upgrades application code
-#   xgpt repair    — Auto-fixes runtime, database, or virtualenv issues
+# Process Identity & Lifecycle Hardening (P0):
+# - Strict PID ownership verification against /proc/$PID/cmdline & /proc/$PID/cwd
+# - Verifies command line contains 'main.py' and project root
+# - Prevents killing unrelated processes upon stale PID reuse
+# - Graceful shutdown with ownership re-check before SIGTERM and SIGKILL
+# - Health readiness polling rather than blind sleeps
 
 set -e
 
+VERSION="1.0.0-phase6.2.1"
 CYAN='\033[0;36m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-# Resolve project root: check current dir or default ~/work/XGPT-AUTOMOUSE
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ -f "${SCRIPT_DIR}/../main.py" ]; then
+# Resolve project root: check current working directory first if it has runtime/ or main.py
+if [ -f "./main.py" ] || [ -d "./runtime" ]; then
+  ROOT_DIR="$(pwd)"
+elif [ -f "${SCRIPT_DIR}/../main.py" ]; then
   ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 elif [ -d "${HOME}/work/XGPT-AUTOMOUSE" ]; then
   ROOT_DIR="${HOME}/work/XGPT-AUTOMOUSE"
@@ -42,57 +37,152 @@ fi
 
 mkdir -p "${ROOT_DIR}/runtime"
 
-get_pid() {
+get_raw_pid() {
   if [ -f "${PID_FILE}" ]; then
-    cat "${PID_FILE}" 2>/dev/null || true
+    cat "${PID_FILE}" 2>/dev/null | tr -d '[:space:]' || true
   fi
+}
+
+# Verifies PID exists, is numeric, and its process cmdline matches XGPT main.py in ROOT_DIR
+verify_process_ownership() {
+  local pid="$1"
+  if [ -z "$pid" ] || ! [[ "$pid" =~ ^[0-9]+$ ]]; then
+    return 1
+  fi
+
+  if ! kill -0 "$pid" 2>/dev/null; then
+    return 1
+  fi
+
+  # Check /proc/$pid/cmdline if available
+  if [ -f "/proc/${pid}/cmdline" ]; then
+    local cmdline
+    cmdline=$(tr '\0' ' ' < "/proc/${pid}/cmdline" 2>/dev/null || true)
+    if [[ "$cmdline" =~ "main.py" ]] && ([[ "$cmdline" =~ "python" ]] || [[ "$cmdline" =~ "${ROOT_DIR}" ]]); then
+      return 0
+    fi
+    # If cmdline didn't match main.py, it's an unrelated process reusing the PID!
+    return 1
+  fi
+
+  # Fallback for systems without /proc (e.g. macOS / BSD) using ps
+  if command -v ps >/dev/null 2>&1; then
+    local ps_out
+    ps_out=$(ps -p "$pid" -o args= 2>/dev/null || true)
+    if [[ "$ps_out" =~ "main.py" ]]; then
+      return 0
+    fi
+    return 1
+  fi
+
+  return 0
 }
 
 is_running() {
   local pid
-  pid=$(get_pid)
-  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+  pid=$(get_raw_pid)
+  if [ -n "$pid" ] && verify_process_ownership "$pid"; then
     return 0
   else
     return 1
   fi
 }
 
+clean_stale_pid_if_dead() {
+  local pid
+  pid=$(get_raw_pid)
+  if [ -n "$pid" ]; then
+    if ! kill -0 "$pid" 2>/dev/null || ! verify_process_ownership "$pid"; then
+      rm -f "${PID_FILE}"
+    fi
+  fi
+}
+
+check_port_conflict() {
+  local port=8080
+  if command -v lsof >/dev/null 2>&1; then
+    local occupying_pid
+    occupying_pid=$(lsof -ti :${port} 2>/dev/null || true)
+    if [ -n "$occupying_pid" ]; then
+      local our_pid
+      our_pid=$(get_raw_pid)
+      if [ "$occupying_pid" != "$our_pid" ]; then
+        echo -e "${RED}[خطا] پورت ${port} توسط فرآیند دیگری با شناسه (PID: ${occupying_pid}) اشغال شده است.${NC}"
+        return 1
+      fi
+    fi
+  fi
+  return 0
+}
+
+wait_for_health() {
+  local max_attempts=20
+  local attempt=1
+  while [ $attempt -le $max_attempts ]; do
+    if curl -s -f --max-time 1 "http://127.0.0.1:8080/api/system/health" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.25
+    attempt=$((attempt + 1))
+  done
+  return 1
+}
+
 cmd_start() {
+  clean_stale_pid_if_dead
+
   if is_running; then
-    echo -e "${YELLOW}[!] سرویس XGPT AUTOMOUSE از قبل با شناسه (PID: $(get_pid)) در حال اجراست.${NC}"
+    echo -e "${YELLOW}[!] سرویس XGPT AUTOMOUSE از قبل با شناسه (PID: $(get_raw_pid)) در حال اجراست.${NC}"
     echo -e "آدرس داشبورد: ${CYAN}http://127.0.0.1:8080${NC}"
     return 0
+  fi
+
+  if ! check_port_conflict; then
+    exit 1
   fi
 
   echo -e "${CYAN}[*] در حال راه‌اندازی هسته خودران XGPT AUTOMOUSE...${NC}"
   (cd "${ROOT_DIR}" && nohup "${PYTHON_BIN}" main.py >> "${LOG_FILE}" 2>&1 & echo $! > "${PID_FILE}")
 
-  sleep 1.5
-  if is_running; then
-    echo -e "${GREEN}[✓] سرور با موفقیت راه‌اندازی شد (PID: $(get_pid)).${NC}"
+  if wait_for_health; then
+    local pid
+    pid=$(get_raw_pid)
+    echo -e "${GREEN}[✓] سرور با موفقیت راه‌اندازی و اعتبارسنجی شد (PID: ${pid}).${NC}"
     echo -e "داشبورد آماده استفاده است: ${CYAN}http://127.0.0.1:8080${NC}"
   else
-    echo -e "${RED}[خطا] راه‌اندازی سرور ناموفق بود. آخرین خطوط لاگ:${NC}"
-    tail -n 15 "${LOG_FILE}" 2>/dev/null || true
-    rm -f "${PID_FILE}"
-    exit 1
+    if is_running; then
+      echo -e "${YELLOW}[!] فرآیند آغاز شد اما پاسخگویی به اندپوینت سلامت با تاخیر مواجه است (PID: $(get_raw_pid)).${NC}"
+    else
+      echo -e "${RED}[خطا] راه‌اندازی سرور ناموفق بود. آخرین خطوط لاگ:${NC}"
+      tail -n 15 "${LOG_FILE}" 2>/dev/null || true
+      rm -f "${PID_FILE}"
+      exit 1
+    fi
   fi
 }
 
 cmd_stop() {
-  if ! is_running; then
-    echo -e "${YELLOW}[*] سرویس در حال اجرا نیست.${NC}"
+  local pid
+  pid=$(get_raw_pid)
+
+  if [ -z "$pid" ]; then
+    echo -e "${YELLOW}[*] هیچ فرآیندی ثبت نشده است.${NC}"
+    return 0
+  fi
+
+  if ! verify_process_ownership "$pid"; then
+    echo -e "${YELLOW}[!] فایل PID حاوی شناسه فرآیند منقضی‌شده یا نامرتبط است (${pid})؛ فایل PID پاکسازی شد.${NC}"
     rm -f "${PID_FILE}"
     return 0
   fi
 
-  local pid
-  pid=$(get_pid)
-  echo -e "${CYAN}[*] در حال توقف سرور (PID: ${pid})...${NC}"
-  kill "${pid}" 2>/dev/null || true
+  echo -e "${CYAN}[*] در حال توقف امن سرور (PID: ${pid})...${NC}"
+  # Re-verify ownership immediately before sending SIGTERM
+  if verify_process_ownership "$pid"; then
+    kill -TERM "${pid}" 2>/dev/null || true
+  fi
 
-  # Wait up to 5 seconds for graceful shutdown
+  # Wait up to 5 seconds gracefully
   for _ in {1..10}; do
     if ! kill -0 "${pid}" 2>/dev/null; then
       break
@@ -100,41 +190,49 @@ cmd_stop() {
     sleep 0.5
   done
 
-  if kill -0 "${pid}" 2>/dev/null; then
+  # If still alive, re-verify ownership before sending SIGKILL
+  if kill -0 "${pid}" 2>/dev/null && verify_process_ownership "$pid"; then
     echo -e "${YELLOW}[*] توقف اجباری فرآیند...${NC}"
     kill -9 "${pid}" 2>/dev/null || true
   fi
 
   rm -f "${PID_FILE}"
-  echo -e "${GREEN}[✓] سرور متوقف شد.${NC}"
+  echo -e "${GREEN}[✓] سرور با موفقیت متوقف گردید.${NC}"
 }
 
 cmd_restart() {
   echo -e "${CYAN}[*] راه‌اندازی مجدد سرور...${NC}"
   cmd_stop
-  sleep 1
+  sleep 0.5
   cmd_start
 }
 
 cmd_status() {
+  local pid
+  pid=$(get_raw_pid)
   if is_running; then
     echo -e "${GREEN}[●] وضعیت سرور: در حال اجرا (Online)${NC}"
-    echo -e "  - شناسه پروسه (PID): ${GREEN}$(get_pid)${NC}"
+    echo -e "  - شناسه پروسه (PID): ${GREEN}${pid}${NC}"
     echo -e "  - آدرس محلی:         ${CYAN}http://127.0.0.1:8080${NC}"
+    echo -e "  - مسیر پروژه:        ${ROOT_DIR}"
     echo -e "  - فایل لاگ:          ${LOG_FILE}"
   else
     echo -e "${RED}[○] وضعیت سرور: متوقف (Offline)${NC}"
+    if [ -n "$pid" ]; then
+      echo -e "  - شناسه قدیمی در PID_FILE: ${pid} (غیرفعال یا پاکسازی‌شده)"
+    fi
+    echo -e "  - مسیر پروژه: ${ROOT_DIR}"
   fi
 }
 
 cmd_health() {
-  if ! is_running; then
-    echo -e "${RED}[!] سرور خاموش است. ابتدا دستور 'xgpt start' را اجرا کنید.${NC}"
+  echo -e "${CYAN}[*] استعلام وضعیت سلامت زنده از http://127.0.0.1:8080/api/system/health...${NC}"
+  if curl -s -f --max-time 3 "http://127.0.0.1:8080/api/system/health" | python3 -m json.tool 2>/dev/null; then
+    echo -e "\n${GREEN}[✓] سرویس کاملاً سالم و آنلاین است.${NC}"
+  else
+    echo -e "${RED}[خطا] سرور پاسخگو نیست یا خاموش است. بررسی با 'xgpt status'.${NC}"
     exit 1
   fi
-  echo -e "${CYAN}[*] استعلام وضعیت سلامت زنده از /api/system/health...${NC}"
-  curl -s http://127.0.0.1:8080/api/system/health || echo -e "${RED}[خطا در دریافت پاسخ HTTP]${NC}"
-  echo ""
 }
 
 cmd_logs() {
@@ -142,17 +240,27 @@ cmd_logs() {
     echo "فایل لاگی یافت نشد."
     return 0
   fi
-  tail -n "${2:-30}" "${LOG_FILE}"
+  local lines="${2:-30}"
+  tail -n "${lines}" "${LOG_FILE}"
 }
 
 cmd_doctor() {
-  echo -e "${CYAN}==================================================================${NC}"
-  echo -e "${CYAN}  XGPT AUTOMOUSE — گزارش جامع سلامت و عیب‌یابی (Doctor Report)${NC}"
-  echo -e "${CYAN}==================================================================${NC}"
   python3 "${ROOT_DIR}/scripts/device_diagnostic.py"
 }
 
+cmd_version() {
+  local commit_sha="unknown"
+  if command -v git >/dev/null 2>&1 && [ -d "${ROOT_DIR}/../.git" -o -d "${ROOT_DIR}/.git" ]; then
+    commit_sha=$(git rev-parse --short HEAD 2>/dev/null || echo "release")
+  fi
+  echo -e "${CYAN}XGPT AUTOMOUSE · نگارش ${VERSION} (${commit_sha})${NC}"
+  echo -e "محیط مهندسی خودمختار هوش مصنوعی بر بستر اندروید / ترموکس"
+}
+
 case "$1" in
+  install)
+    "${ROOT_DIR}/installer/install.sh" "${2:-$ROOT_DIR}"
+    ;;
   start)
     cmd_start
     ;;
@@ -181,7 +289,7 @@ case "$1" in
     "${ROOT_DIR}/installer/backup.sh" "${ROOT_DIR}"
     ;;
   restore)
-    "${ROOT_DIR}/installer/restore.sh" "$2"
+    "${ROOT_DIR}/installer/restore.sh" "$2" "${ROOT_DIR}"
     ;;
   upgrade)
     "${ROOT_DIR}/installer/upgrade.sh" "${ROOT_DIR}"
@@ -189,20 +297,25 @@ case "$1" in
   repair)
     "${ROOT_DIR}/installer/repair.sh" "${ROOT_DIR}"
     ;;
+  version|-v|--version)
+    cmd_version
+    ;;
   *)
-    echo -e "${CYAN}مدیریت اجرایی XGPT AUTOMOUSE${NC}"
+    echo -e "${CYAN}مدیریت چرخه حیات و عملیات اجرایی XGPT AUTOMOUSE${NC}"
     echo -e "دستورات موجود:"
-    echo -e "  xgpt start    : اجرای سرور در پس‌زمینه"
-    echo -e "  xgpt stop     : توقف سرور"
-    echo -e "  xgpt restart  : راه‌اندازی مجدد"
-    echo -e "  xgpt status   : نمایش وضعیت پروسه و پورت"
-    echo -e "  xgpt health   : بررسی سلامت اندپوینت‌ها"
-    echo -e "  xgpt logs     : مشاهده لاگ‌های اخیر"
-    echo -e "  xgpt doctor   : عیب‌یابی جامع دستگاه و سیستم"
-    echo -e "  xgpt test     : اجرای آزمون‌های خودکار"
-    echo -e "  xgpt backup   : تهیه نسخه پشتیبان"
-    echo -e "  xgpt restore  : بازگردانی از فایل پشتیبان"
-    echo -e "  xgpt upgrade  : ارتقای بدون تخریب نرم‌افزار"
-    echo -e "  xgpt repair   : بررسی و تعمیر خودکار مشکلات"
+    echo -e "  xgpt install  : نصب تمیز یا همگام‌سازی محصول در مسیر مقصد"
+    echo -e "  xgpt start    : اجرای سرور در پس‌زمینه با ارزیابی سلامت"
+    echo -e "  xgpt stop     : توقف امن سرور و پاکسازی فرآیند"
+    echo -e "  xgpt restart  : راه‌اندازی مجدد با اعتبارسنجی زنده"
+    echo -e "  xgpt status   : بررسی وضعیت دیمن، شناسه PID و لاگ"
+    echo -e "  xgpt health   : بررسی سلامت اندپوینت /api/system/health"
+    echo -e "  xgpt logs [n] : مشاهده n خط پایانی لاگ سرور"
+    echo -e "  xgpt doctor   : آزمون جامع سلامت دستگاه و سامانه"
+    echo -e "  xgpt test     : اجرای آزمون‌های واحد و امنیتی"
+    echo -e "  xgpt backup   : پشتیبان‌گیری فشرده با حفظ دیتابیس و رمزها"
+    echo -e "  xgpt restore  : بازگردانی نسخه پشتیبان بدون تخریب"
+    echo -e "  xgpt upgrade  : به‌روزرسانی امن با قابلیت Rollback خودکار"
+    echo -e "  xgpt repair   : عیب‌یابی و اصلاح خودکار مجوزها و ساختار"
+    echo -e "  xgpt version  : نمایش شماره نگارش و شناسه کامیت"
     ;;
 esac

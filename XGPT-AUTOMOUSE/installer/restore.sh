@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# XGPT AUTOMOUSE · Dedicated Restore Engine
+# XGPT AUTOMOUSE · Dedicated Secure Restore Engine
 #
-# Safely restores application state from a selected backup archive.
-# Verifies archive integrity before restoration.
+# Delegates archive parsing and unpack validation to installer/safe_restore.py
+# Enforces strict traversal prevention, symlink check, staging isolation, and pre-restore backup.
 
 set -e
 
@@ -12,11 +12,12 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
-TARGET_DIR="${2:-${HOME}/work/XGPT-AUTOMOUSE}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARCHIVE_PATH="$1"
+TARGET_DIR="${2:-${HOME}/work/XGPT-AUTOMOUSE}"
 
 if [ -z "${ARCHIVE_PATH}" ]; then
-  echo -e "${YELLOW}استفاده: ./installer/restore.sh <مسیر_فایل_پشتیبان.tar.gz>${NC}"
+  echo -e "${YELLOW}استفاده: ./installer/restore.sh <مسیر_فایل_پشتیبان.tar.gz> [مسیر_مقصد]${NC}"
   echo -e "آخرین فایل‌های پشتیبان موجود در ${TARGET_DIR}/backups/:"
   ls -lh "${TARGET_DIR}/backups/"*.tar.gz 2>/dev/null || echo "هیچ فایلی یافت نشد."
   exit 1
@@ -27,13 +28,14 @@ if [ ! -f "${ARCHIVE_PATH}" ]; then
   exit 1
 fi
 
-echo -e "${CYAN}[*] در حال بررسی سلامت آرشیو...${NC}"
-tar -tzf "${ARCHIVE_PATH}" >/dev/null 2>&1 || {
-  echo -e "${RED}[خطا] فایل آرشیو معتبر یا سالم نیست!${NC}"
-  exit 1
-}
+echo -e "${CYAN}==================================================================${NC}"
+echo -e "${CYAN}  XGPT AUTOMOUSE — بازگردانی ایمن با بازرسی ضد نفوذ (Secure Restore)${NC}"
+echo -e "${CYAN}==================================================================${NC}"
 
-echo -e "${CYAN}[*] در حال بازگردانی اطلاعات از آرشیو پشتیبان...${NC}"
-tar -xzf "${ARCHIVE_PATH}" -C "${TARGET_DIR}"
+# Find python interpreter
+PYTHON_BIN="${TARGET_DIR}/.venv/bin/python3"
+if [ ! -f "${PYTHON_BIN}" ]; then
+  PYTHON_BIN="python3"
+fi
 
-echo -e "${GREEN}[✓] بازگردانی اطلاعات با موفقیت انجام شد.${NC}"
+"${PYTHON_BIN}" "${SCRIPT_DIR}/safe_restore.py" "${ARCHIVE_PATH}" "${TARGET_DIR}"
